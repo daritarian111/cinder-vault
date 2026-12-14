@@ -12,8 +12,8 @@ const SPREAD_AT := 0.4      # burn time left when fire jumps to neighbours
 const CHAIN_DELAY := 0.22   # delay between one barrel going off and the next
 const SEC_PER_TILE := 0.04  # projectile speed
 
-const SOLID := ["block", "crate", "bush", "barrel", "torch", "crystal", "emitter", "mirror", "receiver"]
-const PUSHABLE := ["block", "barrel"]
+const SOLID := ["block", "mirrorblock", "crate", "bush", "barrel", "torch", "crystal", "emitter", "mirror", "receiver"]
+const PUSHABLE := ["block", "mirrorblock", "barrel"]
 const DIRS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 const DIR_LOOKUP := {"r": Vector2i(1, 0), "l": Vector2i(-1, 0), "u": Vector2i(0, -1), "d": Vector2i(0, 1)}
 const ITEM_ORDER := ["bomb", "bow", "fire"]
@@ -53,6 +53,8 @@ var events: Array = []
 var fx: Array = []
 var hot := {}
 var beams: Array = []
+var beam_tiles := {}      # floor tiles currently lit by a laser (deadly)
+var grabbing := false
 var chan := {}
 var time := 0.0
 var move_cd := 0.0
@@ -82,6 +84,8 @@ func load_level(def: Dictionary) -> void:
 	events = []
 	hot = {}
 	beams = []
+	beam_tiles = {}
+	grabbing = false
 	chan = {}
 	time = 0.0
 	move_cd = 0.0
@@ -121,7 +125,8 @@ func load_level(def: Dictionary) -> void:
 					dd.inv = true
 				"L":
 					var e := _spawn("emitter", x, y)
-					e.dir = DIR_LOOKUP.get(link, Vector2i(1, 0))
+					e.dir = DIR_LOOKUP.get(link.left(1), Vector2i(1, 0))
+					e.ch = link.substr(1)   # optional power channel, e.g. "r1"
 				"M":
 					var m1 := _spawn("mirror", x, y)
 					m1.slash = true
@@ -129,6 +134,12 @@ func load_level(def: Dictionary) -> void:
 					var m2 := _spawn("mirror", x, y)
 					m2.slash = false
 				"R": _spawn("receiver", x, y, link)
+				"S":
+					var s1 := _spawn("mirrorblock", x, y)
+					s1.slash = true
+				"Z":
+					var s2 := _spawn("mirrorblock", x, y)
+					s2.slash = false
 				"m":
 					var p1 := _spawn("pickup", x, y)
 					p1.kind = "bomb"
@@ -232,6 +243,8 @@ func refresh() -> void:
 		_recompute_channels()
 		if before == chan.hash():
 			break
+	if not dead and not won and beam_tiles.has(player):
+		_die("Zapped by the laser!")
 
 
 func _recompute_channels() -> void:
@@ -257,14 +270,29 @@ func _recompute_channels() -> void:
 		chan[c] = counts[c][0] > 0 and counts[c][0] == counts[c][1]
 
 
+func emitter_on(o: Obj) -> bool:
+	for c in o.ch:
+		if not chan.get(c, false):
+			return false
+	return true
+
+
+func _beam_hits(q: Obj) -> void:
+	match q.t:
+		"torch": q.lit = true
+		"barrel": _arm(q, 0.7)
+		"crate", "bush": _ignite(q)
+
+
 func _trace_beams() -> void:
 	beams = []
+	beam_tiles = {}
 	for o in objs:
 		if o.t == "receiver":
 			o.hit = false
 	var half := Vector2(0.5, 0.5)
 	for e in objs:
-		if e.t != "emitter":
+		if e.t != "emitter" or not emitter_on(e):
 			continue
 		var pts := PackedVector2Array()
 		var p: Vector2i = e.pos()
@@ -277,7 +305,7 @@ func _trace_beams() -> void:
 				break
 			var stop := false
 			for q in objs_at(p):
-				if q.t == "mirror":
+				if q.t == "mirror" or q.t == "mirrorblock":
 					pts.append(Vector2(p) + half)
 					d = Vector2i(-d.y, -d.x) if q.slash else Vector2i(d.y, d.x)
 				elif q.t == "receiver":
@@ -285,9 +313,12 @@ func _trace_beams() -> void:
 					pts.append(Vector2(p) + half)
 					stop = true
 				elif is_solid(q):
+					_beam_hits(q)
 					pts.append(Vector2(p) + half - Vector2(d) * 0.5)
 					stop = true
-			if stop:
+			if not stop:
+				beam_tiles[p] = true
+			else:
 				break
 		beams.append(pts)
 
@@ -302,6 +333,14 @@ func say(text: String, secs := 3.0) -> void:
 func try_move(d: Vector2i) -> bool:
 	if dead or won or move_cd > 0.0:
 		return false
+	if grabbing:
+		var gb = _grab_target()
+		if gb == null:
+			grabbing = false
+		elif d == -facing:
+			return _pull(gb, d)
+		elif d != facing:
+			grabbing = false
 	facing = d
 	var n := player + d
 	if not walkable_tile(n):
@@ -318,6 +357,11 @@ func try_move(d: Vector2i) -> bool:
 			return false
 	player = n
 	move_cd = MOVE_TIME
+	_after_move()
+	return true
+
+
+func _after_move() -> void:
 	for o in objs_at(player):
 		if o.t == "pickup":
 			_collect(o)
@@ -327,6 +371,43 @@ func try_move(d: Vector2i) -> bool:
 	if hot.has(player) and not won:
 		_die("Ouch! That tile was still hot.")
 	refresh()
+
+
+func _grab_target():
+	var s = solid_at(player + facing)
+	if s != null and PUSHABLE.has(s.t) and not s.armed:
+		return s
+	return null
+
+
+func toggle_grab() -> void:
+	if dead or won:
+		return
+	if grabbing:
+		grabbing = false
+		say("Let go.", 1.5)
+	elif _grab_target() != null:
+		grabbing = true
+		say("Holding on: step back to PULL, forward to push.")
+	else:
+		say("Face a block or barrel first, then press GRAB.")
+
+
+func _pull(gb: Obj, d: Vector2i) -> bool:
+	var n := player + d
+	if not walkable_tile(n) or solid_at(n) != null or hot.has(n):
+		move_cd = 0.08
+		return false
+	for q in objs_at(player):
+		if q.t == "bomb":
+			move_cd = 0.08
+			return false
+	gb.x = player.x
+	gb.y = player.y
+	player = n
+	move_cd = MOVE_TIME
+	add_fx("dust", Vector2(gb.pos()) + Vector2(0.5, 0.5), 0.3)
+	_after_move()
 	return true
 
 
@@ -357,7 +438,7 @@ func use() -> void:
 		return
 	var f := player + facing
 	for o in objs_at(f):
-		if o.t == "mirror":
+		if o.t == "mirror" or o.t == "mirrorblock":
 			o.slash = not o.slash
 			add_fx("ring", Vector2(f) + Vector2(0.5, 0.5), 0.35, {"c": Color(0.6, 0.9, 1.0)})
 			refresh()

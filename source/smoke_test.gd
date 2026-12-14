@@ -29,6 +29,7 @@ func _initialize() -> void:
 				"L": main.world.try_move(Vector2i.LEFT)
 				"R": main.world.try_move(Vector2i.RIGHT)
 				"X": main.world.use()
+				"G": main.world.toggle_grab()
 				"C": main.world.cycle_item()
 			var secs := 1.0 if ch == "W" else 0.14
 			for k in int(round(secs / 0.02)):

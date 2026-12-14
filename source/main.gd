@@ -123,7 +123,7 @@ func _on_key(k: int) -> void:
 				state = S.TITLE
 			elif k >= KEY_1 and k <= KEY_9:
 				var i := k - KEY_1
-				if i < LevelData.LEVELS.size() and i <= progress:
+				if i < LevelData.LEVELS.size():
 					_start_level(i)
 		S.END:
 			state = S.TITLE
@@ -133,6 +133,7 @@ func _on_key(k: int) -> void:
 				KEY_RIGHT, KEY_D: _queue_dir(Vector2i.RIGHT)
 				KEY_UP, KEY_W: _queue_dir(Vector2i.UP)
 				KEY_DOWN, KEY_S: _queue_dir(Vector2i.DOWN)
+				KEY_G, KEY_SHIFT: world.toggle_grab()
 				KEY_SPACE, KEY_Z, KEY_ENTER: world.use()
 				KEY_X, KEY_C, KEY_E, KEY_Q, KEY_TAB: world.cycle_item()
 				KEY_R: _start_level(level_idx)
@@ -157,7 +158,7 @@ func _ptr_down(id: int, p: Vector2) -> void:
 			if _select_back().has_point(p):
 				state = S.TITLE
 			for i in LevelData.LEVELS.size():
-				if _select_rect(i).has_point(p) and i <= progress:
+				if _select_rect(i).has_point(p):
 					_start_level(i)
 		S.END:
 			state = S.TITLE
@@ -174,6 +175,8 @@ func _ptr_down(id: int, p: Vector2) -> void:
 				_queue_dir(Vector2i.DOWN)
 			elif L["use"].has_point(p):
 				world.use()
+			elif L["grab"].has_point(p):
+				world.toggle_grab()
 			elif L["item"].has_point(p):
 				world.cycle_item()
 			elif L["reset"].has_point(p):
@@ -252,12 +255,13 @@ func _layout() -> Dictionary:
 		r["hint"] = Rect2(px + 14, 44, pw - 28, 112)
 		var inv := []
 		for i in 3:
-			inv.append(Rect2(px + 12, 172 + i * 38, pw - 24, 34))
+			inv.append(Rect2(px + 12, 164 + i * 34, pw - 24, 30))
 		r["inv"] = inv
-		r["use"] = Rect2(px + 12, 292, 104, 42)
-		r["item"] = Rect2(px + 124, 292, 104, 42)
-		r["reset"] = Rect2(px + 12, 340, 104, 26)
-		r["menu"] = Rect2(px + 124, 340, 104, 26)
+		r["use"] = Rect2(px + 12, 270, 104, 42)
+		r["grab"] = Rect2(px + 124, 270, 104, 42)
+		r["item"] = Rect2(px + 12, 318, 68, 30)
+		r["reset"] = Rect2(px + 86, 318, 68, 30)
+		r["menu"] = Rect2(px + 160, 318, 68, 30)
 		_dpad(r, Vector2(px + 120, vs.y - 88), 52.0)
 	else:
 		var ph := 390.0
@@ -276,6 +280,7 @@ func _layout() -> Dictionary:
 		r["menu"] = Rect2(vs.x - 88, py + 6, 76, 28)
 		r["use"] = Rect2(vs.x - 150, py + 196, 134, 90)
 		r["item"] = Rect2(vs.x - 150, py + 294, 134, 56)
+		r["grab"] = Rect2(212, py + 196, vs.x - 374, 90)
 		_dpad(r, Vector2(112, py + ph - 100), 60.0)
 	return r
 
@@ -306,11 +311,11 @@ func _title_rects() -> Dictionary:
 
 func _select_rect(i: int) -> Rect2:
 	var vs := get_viewport_rect().size
-	var cols := 3
-	var cw := minf(200.0, (vs.x - 32.0 - (cols - 1) * 14.0) / cols)
-	var ch := 92.0
-	var gx := (vs.x - cols * cw - (cols - 1) * 14.0) * 0.5
-	return Rect2(gx + (i % cols) * (cw + 14), 150 + (i / cols) * (ch + 14), cw, ch)
+	var cols := 4 if vs.x > 700 else 3
+	var cw := minf(200.0, (vs.x - 32.0 - (cols - 1) * 12.0) / cols)
+	var ch := 62.0
+	var gx := (vs.x - cols * cw - (cols - 1) * 12.0) * 0.5
+	return Rect2(gx + (i % cols) * (cw + 12), 120 + (i / cols) * (ch + 12), cw, ch)
 
 
 func _select_back() -> Rect2:
@@ -362,22 +367,21 @@ func _draw_title(vs: Vector2) -> void:
 	var r := _title_rects()
 	_btn(r["play"], "CONTINUE" if progress > 0 else "PLAY", 26, GOLD)
 	_btn(r["levels"], "LEVELS", 20, Color(0.5, 0.7, 1.0))
-	var help := ["Arrows / WASD  move (push blocks and barrels)", "Space / Z  use item or turn a mirror",
-		"Q / E / Tab  switch item     R  restart room"]
+	var help := ["Arrows / WASD  move (push blocks and barrels)", "G  grab: step back to pull, forward to push",
+		"Space / Z  use item or turn a mirror", "Q / E / Tab  switch item     R  restart room"]
 	for i in help.size():
-		_txt(Vector2(0, vs.y * 0.80 + i * 24), help[i], 16, SOFT, HORIZONTAL_ALIGNMENT_CENTER, vs.x)
+		_txt(Vector2(0, vs.y * 0.76 + i * 22), help[i], 16, SOFT, HORIZONTAL_ALIGNMENT_CENTER, vs.x)
 	_txt(Vector2(0, vs.y - 18), "On a touch screen use the on-screen pad and buttons.", 14, SOFT,
 		HORIZONTAL_ALIGNMENT_CENTER, vs.x)
 
 
 func _draw_select(vs: Vector2) -> void:
-	_txt(Vector2(0, 80), "SELECT ROOM", 36, GOLD, HORIZONTAL_ALIGNMENT_CENTER, vs.x)
+	_txt(Vector2(0, 70), "SELECT ROOM", 34, GOLD, HORIZONTAL_ALIGNMENT_CENTER, vs.x)
 	for i in LevelData.LEVELS.size():
 		var rc := _select_rect(i)
-		var unlocked := i <= progress
-		var nm: String = LevelData.LEVELS[i]["name"]
-		var accent := Color(0.5, 0.7, 1.0) if unlocked else WARN
-		_btn(rc, nm if unlocked else "LOCKED", 16, accent, unlocked)
+		var nm: String = "%d. %s" % [i + 1, LevelData.LEVELS[i]["name"]]
+		var accent := GOLD if i <= progress else Color(0.5, 0.7, 1.0)
+		_btn(rc, nm, 15, accent)
 	_btn(_select_back(), "BACK", 20, GOLD)
 
 
@@ -419,6 +423,9 @@ func _draw_play(vs: Vector2) -> void:
 		if not (o.t in ["plate", "pickup", "bomb"]):
 			_draw_obj(o, s)
 	_draw_player(s)
+	if world.grabbing:
+		var gt: Vector2i = world.player + world.facing
+		draw_rect(Rect2(_tile_o(gt.x, gt.y), Vector2(s, s)).grow(-1.0), Color(0.5, 1.0, 0.6), false, 3.0)
 	_draw_beams(s)
 	_draw_fx(s)
 	_draw_hud(vs)
@@ -547,8 +554,21 @@ func _draw_obj(o, s: float) -> void:
 			draw_rect(Rect2(p + Vector2(0.14, 0.14) * s, Vector2(0.72, 0.72) * s), Color(0.16, 0.16, 0.22))
 			draw_rect(Rect2(p + Vector2(0.14, 0.14) * s, Vector2(0.72, 0.72) * s), Color(0.5, 0.5, 0.62), false, 2.0)
 			var lens := c + Vector2(o.dir) * s * 0.26
-			draw_circle(lens, s * 0.13, Color(1.0, 0.2, 0.2))
-			draw_circle(lens, s * 0.07, Color(1.0, 0.85, 0.85))
+			if world.emitter_on(o):
+				draw_circle(lens, s * 0.13, Color(1.0, 0.2, 0.2))
+				draw_circle(lens, s * 0.07, Color(1.0, 0.85, 0.85))
+			else:
+				draw_circle(lens, s * 0.13, Color(0.45, 0.15, 0.15))
+				draw_arc(lens, s * 0.13, 0, TAU, 12, Color(0.9, 0.5, 0.5), 1.5)
+				_chan_dot(p, s, o.ch)
+		"mirrorblock":
+			var mr := Rect2(p + Vector2(s, s) * 0.08, Vector2(s, s) * 0.84)
+			draw_rect(mr, Color(0.3, 0.38, 0.52))
+			draw_rect(mr, Color(0.7, 0.85, 1.0), false, 2.0)
+			var ma := c + Vector2(-0.3, 0.3) * s if o.slash else c + Vector2(-0.3, -0.3) * s
+			var mb := c + Vector2(0.3, -0.3) * s if o.slash else c + Vector2(0.3, 0.3) * s
+			draw_line(ma, mb, Color(0.6, 0.9, 1.0, 0.4), 9.0)
+			draw_line(ma, mb, Color(0.9, 0.98, 1.0), 4.0)
 		"mirror":
 			draw_circle(c, s * 0.34, Color(0.2, 0.22, 0.3))
 			var a := c + Vector2(-0.3, 0.3) * s if o.slash else c + Vector2(-0.3, -0.3) * s
@@ -691,7 +711,7 @@ func _draw_hud(vs: Vector2) -> void:
 		draw_line(panel.position, Vector2(panel.position.x, vs.y), Color(0.3, 0.3, 0.45), 2.0)
 	else:
 		draw_line(panel.position, Vector2(vs.x, panel.position.y), Color(0.3, 0.3, 0.45), 2.0)
-	_txt(L["title"], world.level_name, 20, GOLD)
+	_txt(L["title"], "%d. %s" % [level_idx + 1, world.level_name], 20, GOLD)
 	var hr: Rect2 = L["hint"]
 	draw_multiline_string(font, hr.position + Vector2(0, 14), world.hint, HORIZONTAL_ALIGNMENT_LEFT, hr.size.x, 15, 7, SOFT)
 	# inventory rows
@@ -719,6 +739,8 @@ func _draw_hud(vs: Vector2) -> void:
 			_txt(Vector2(rc.position.x, rc.position.y + rc.size.y * 0.5 + fs * 0.35), count, fs, txt_col if owned else WARN,
 				HORIZONTAL_ALIGNMENT_RIGHT, rc.size.x - 8)
 	_btn(L["use"], "USE", 24, GOLD)
+	_btn(L["grab"], "HOLDING" if world.grabbing else "GRAB", 18 if not world.grabbing else 16,
+		Color(0.5, 1.0, 0.6) if world.grabbing else Color(0.75, 0.8, 0.5))
 	_btn(L["item"], "ITEM", 18, Color(0.5, 0.7, 1.0))
 	_btn(L["reset"], "RESTART", 13, Color(0.9, 0.5, 0.4))
 	_btn(L["menu"], "MENU", 13, Color(0.7, 0.7, 0.9))

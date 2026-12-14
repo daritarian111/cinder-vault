@@ -13,41 +13,45 @@ func _initialize() -> void:
 		var wd = WorldScript.new()
 		wd.load_level(def)
 		var ok := _run(wd, def["solution"])
-		print("%s  level %d  %s" % ["PASS" if ok else "FAIL", i + 1, def["name"]])
+		print("%s  level %2d  %s" % ["PASS" if ok else "FAIL", i + 1, def["name"]])
 		if not ok:
 			failures += 1
 			print("      pos=%s dead=%s won=%s msg=%s" % [wd.player, wd.dead, wd.won, wd.msg])
 
-	# Negative tests: the puzzles must not be skippable or free.
-	var l1 = WorldScript.new()
-	l1.load_level(LevelData.LEVELS[0])
-	_run(l1, "DDRRRRRRR")  # walk at the closed gate without the block on the plate
-	if l1.won:
-		print("FAIL  level 1 can be skipped")
-		failures += 1
-	else:
-		print("PASS  level 1 gate stays shut without the block")
-
-	var l2 = WorldScript.new()
-	l2.load_level(LevelData.LEVELS[1])
-	_run(l2, "RRDRRRXWW")  # drop a bomb and stand on it
-	if l2.dead:
-		print("PASS  level 2 bomb hurts if you stay put")
-	else:
-		print("FAIL  level 2 bomb should kill a player standing on it")
-		failures += 1
-
-	var l5 = WorldScript.new()
-	l5.load_level(LevelData.LEVELS[4])
-	_run(l5, "RXWWW")  # shoot the chain without bridging the gap
-	if l5.tile_at(Vector2i(8, 2)) == WorldScript.T.CRACKED:
-		print("PASS  level 5 chain needs the bridge barrel")
-	else:
-		print("FAIL  level 5 wall broke without bridging the gap")
-		failures += 1
-
+	# Negative tests: the puzzles must not be skippable, and hazards must bite.
+	failures += _expect("Heavy Lifting", "DDRRRRRRR", "won", false, "gate stays shut without the block")
+	failures += _expect("Tug of War", "LDDDRRRRR", "won", false, "block cannot reach the plate without pulling")
+	failures += _expect("Short Fuse", "RRDRRRXWW", "dead", true, "a bomb hurts if you stand on it")
+	failures += _expect("Cover Fire", "DRRRR", "dead", true, "walking into the laser kills")
+	failures += _expect("Cover Fire", "RRRDRRURRR", "dead", false, "a block in the beam makes it safe to cross")
+	failures += _expect("Hall of Mirrors", "LDLXULUUX", "dead", true, "rotating a mirror from inside its beam kills")
+	failures += _expect("Laser Demolition", "RDWWW", "tile_open", true, "laser burns barrels and breaks the wall")
+	failures += _expect("The Serpent", "RRRDRDRRRXLLLULUURDDX", "won", false, "serpent is not solved by half the work")
 	print("failures: %d" % failures)
 	quit(failures)
+
+
+func _find(name: String):
+	for d in LevelData.LEVELS:
+		if d["name"] == name:
+			return d
+	return null
+
+
+func _expect(level: String, moves: String, what: String, want: bool, label: String) -> int:
+	var wd = WorldScript.new()
+	wd.load_level(_find(level))
+	_run(wd, moves)
+	var got := false
+	match what:
+		"won": got = wd.won
+		"dead": got = wd.dead
+		"tile_open": got = wd.tile_at(Vector2i(8, 5)) == WorldScript.T.FLOOR
+	if got == want:
+		print("PASS  %s: %s" % [level, label])
+		return 0
+	print("FAIL  %s: %s" % [level, label])
+	return 1
 
 
 func _sim(wd, secs: float) -> void:
@@ -63,6 +67,7 @@ func _run(wd, sol: String) -> bool:
 			"L": wd.try_move(Vector2i.LEFT)
 			"R": wd.try_move(Vector2i.RIGHT)
 			"X": wd.use()
+			"G": wd.toggle_grab()
 			"C": wd.cycle_item()
 			"W":
 				_sim(wd, 1.0)
